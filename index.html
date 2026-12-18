@@ -126,15 +126,10 @@ input[type=number]{font-variant-numeric:tabular-nums}
   .sync .warn{font-size:13px;color:var(--mute);background:var(--soft);border-radius:8px;padding:8px 10px}
   </style>
   <section class="sync" id="sync" hidden>
-    <h2>Sinkron antar perangkat</h2>
-    <label class="f" for="syncurl">Alamat Google Apps Script (/exec)
-      <input id="syncurl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
-    </label>
-    <div class="warn">Isi sekali di tiap perangkat. Setelah itu data tersimpan otomatis ke Google Sheet kamu dan dimuat otomatis saat halaman dibuka. Siapa pun yang tahu alamat ini bisa membaca dan mengubah data, jadi jangan dibagikan.</div>
+    <h2>Penyimpanan otomatis</h2>
     <div class="tools">
       <button class="btn" type="button" id="syncsave">Simpan sekarang</button>
       <button class="btn" type="button" id="syncload">Muat dari Sheet</button>
-      <button class="btn ghost" type="button" id="syncoff">Putuskan</button>
     </div>
     <div class="msg" id="ghmsg" role="status"></div>
   </section>
@@ -379,15 +374,10 @@ async function syncInit(){
 }
 if(/github\.io$/.test(location.hostname)||new URLSearchParams(location.search).has('sync')){
   document.getElementById('sync').hidden=false;
-  const inp=document.getElementById('syncurl'); inp.value=syncUrl;
-  inp.addEventListener('change',()=>{syncUrl=inp.value.trim();try{localStorage.setItem(SYNCK,syncUrl)}catch(e){}syncReady=false;syncInit()});
-  document.getElementById('syncsave').addEventListener('click',async()=>{
-    if(!syncUrl){gmsg('Isi alamat Apps Script dulu.',true);return}
+    document.getElementById('syncsave').addEventListener('click',async()=>{
     try{gmsg('Memeriksa…');const remote=await syncGet();if(remote&&(remote.updated||0)>(S.updated||0)&&!confirm('Data di Sheet lebih baru dari data di perangkat ini. Timpa data Sheet?'))return;syncReady=true;await doPush()}catch(e){gmsg(e.message,true)}});
   document.getElementById('syncload').addEventListener('click',async()=>{
-    if(!syncUrl){gmsg('Isi alamat Apps Script dulu.',true);return}
     try{gmsg('Memuat…');const remote=await syncGet();if(!remote){gmsg('Sheet masih kosong. Klik Simpan sekarang dulu.',true);return}applyRemote(remote);syncReady=true;gmsg('Data dimuat dari Sheet pukul '+clock()+'.')}catch(e){gmsg(e.message,true)}});
-  document.getElementById('syncoff').addEventListener('click',()=>{syncUrl='';inp.value='';try{localStorage.removeItem(SYNCK)}catch(e){}syncReady=false;gmsg('Sinkron diputus di perangkat ini. Data di perangkat tetap ada.')});
   syncInit();
 }
 window.claude?.hot?.ready?window.claude.hot.ready(d=>start(d&&d.cats?d:null)):start(null);
