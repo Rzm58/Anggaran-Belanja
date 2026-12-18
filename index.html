@@ -226,7 +226,16 @@ document.addEventListener('click',e=>{
 });
 /* ---------- Ekspor ---------- */
 let DL=null;
-(async()=>{try{DL=await window.claude?.use?.('downloads')}catch(e){DL=null}if(DL)document.getElementById('exp').hidden=false})();
+(async()=>{try{DL=await window.claude?.use?.('downloads')}catch(e){DL=null}document.getElementById('exp').hidden=false})();
+const MIME={csv:'text/csv;charset=utf-8',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',jpg:'image/jpeg'};
+function saveFile(filename,data,ext){
+  if(DL)return DL.save({filename,data});
+  const blob=data instanceof Blob?data:new Blob([data],{type:MIME[ext]});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+  return Promise.resolve();
+}
 const fname=ext=>`budget-belanja-${S.bulan||'bulanan'}.${ext}`;
 const say=(t,err)=>{const m=document.getElementById('expmsg');m.textContent=t;m.classList.toggle('err',!!err)};
 function rows(){
@@ -294,14 +303,14 @@ function makeJPG(){
   return new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('Gagal membuat gambar.')),'image/jpeg',0.92));
 }
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('[data-exp]'); if(!b||!DL)return;
+  const b=e.target.closest('[data-exp]'); if(!b)return;
   const k=b.dataset.exp;
   if(!rows().length){say('Isi minimal satu barang dulu sebelum mengunduh.',true);return}
   try{
     say('Menyiapkan file…');
     let data;
     if(k==='csv')data=makeCSV(); else if(k==='xlsx')data=makeXLSX(); else data=await makeJPG();
-    await DL.save({filename:fname(k),data});
+    await saveFile(fname(k),data,k);
     say('File siap. Cek folder unduhan kamu.');
   }catch(err){
     const c=err&&err.code;
