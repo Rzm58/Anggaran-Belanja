@@ -314,7 +314,7 @@ function start(d){if(d&&d.cats)S=d;document.getElementById('bulan').value=S.bula
 
 /* ---------- Sinkron lewat Google Apps Script ---------- */
 const SYNCK='budget-sync-url-v1';
-const DEFAULT_SYNC_URL=''; // isi alamat /exec di sini agar semua perangkat langsung tersambung
+const DEFAULT_SYNC_URL='https://script.google.com/macros/s/AKfycbxhY465FWF7b62ynWtl6mNdLYFiGnk7OW3pFqA-6xXpGzk1AQNE8dy7COqBPaUojpPs/exec';
 const OK_URL=/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/;
 let syncUrl=DEFAULT_SYNC_URL, syncTimer=null, syncBusy=false, syncReady=false;
 try{syncUrl=localStorage.getItem(SYNCK)||DEFAULT_SYNC_URL}catch(e){}
