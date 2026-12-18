@@ -60,6 +60,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
       <div class="bar" id="bar"><i id="barfill"></i></div>
       <div class="status" id="status"></div>
       <div class="bought" id="bought"></div>
+      <div class="bought" id="remain" style="color:var(--ink);font-weight:500"></div>
     </div>
     <label class="limit" for="limit">Batas budget (Rp)
       <input type="number" id="limit" min="0" step="10000" inputmode="numeric" placeholder="contoh: 3000000">
@@ -199,7 +200,9 @@ function totals(){
     st.textContent=t>lim?`Melebihi budget ${rp(t-lim)} (${Math.round(pct)}% dari batas)`:`Sisa budget ${rp(lim-t)} (${Math.round(pct)}% terpakai)`;
   }else{bar.classList.remove('over');document.getElementById('barfill').style.width='0';st.classList.remove('over');st.textContent='Isi batas budget untuk melihat sisa.'}
   const all=S.cats.flatMap(c=>c.items).filter(i=>i.n||num(i.p)), done=all.filter(i=>i.d);
-  document.getElementById('bought').textContent=all.length?`Sudah dibeli ${rp(done.reduce((a,i)=>a+sub(i),0))} (${done.length} dari ${all.length} barang)`:'';
+  const boughtSum=done.reduce((a,i)=>a+sub(i),0);
+  document.getElementById('bought').textContent=all.length?`Sudah dibeli ${rp(boughtSum)} (${done.length} dari ${all.length} barang)`:'';
+  document.getElementById('remain').textContent=all.length?`Total setelah dipotong yang sudah dibeli: ${rp(t-boughtSum)}`:'';
   document.getElementById('break').innerHTML=S.cats.filter(c=>catSum(c)>0).map(c=>`<span class="chip">${esc(c.name||'Tanpa nama')} <b>${rp(catSum(c))}</b></span>`).join('');
 }
 const cat=cid=>S.cats.find(c=>c.id===cid);
@@ -244,11 +247,14 @@ function rows(){
   return r;
 }
 const grand=()=>S.cats.reduce((a,c)=>a+catSum(c),0);
+const boughtTotal=()=>S.cats.reduce((a,c)=>a+c.items.filter(i=>i.d).reduce((b,i)=>b+sub(i),0),0);
 function makeCSV(){
   const q=v=>{v=String(v);return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const L=[['Kategori','Barang','Jumlah','Harga satuan','Kali per bulan','Subtotal','Status']];
   rows().forEach(x=>L.push(x));
   L.push(['','','','','Total',grand()]);
+  L.push(['','','','','Sudah dibeli',boughtTotal()]);
+  L.push(['','','','','Total setelah dipotong yang sudah dibeli',grand()-boughtTotal()]);
   if(num(S.limit)>0){L.push(['','','','','Batas budget',num(S.limit)]);L.push(['','','','','Sisa',num(S.limit)-grand()])}
   return '\ufeff'+L.map(l=>l.map(q).join(';')).join('\r\n');
 }
@@ -260,6 +266,9 @@ function makeXLSX(){
   aoa.push([]);
   aoa.push(['','','','','Total',{t:'n',v:grand(),f:r.length?`SUM(F2:F${last})`:'0'}]);
   if(num(S.limit)>0){aoa.push(['','','','','Batas budget',num(S.limit)]);aoa.push(['','','','','Sisa',{t:'n',v:num(S.limit)-grand(),f:`F${tot+1}-F${tot}`}])}
+  const bn=aoa.length+1;
+  aoa.push(['','','','','Sudah dibeli',{t:'n',v:boughtTotal(),f:r.length?`SUMIF(G2:G${last},"Sudah",F2:F${last})`:'0'}]);
+  aoa.push(['','','','','Total setelah dipotong yang sudah dibeli',{t:'n',v:grand()-boughtTotal(),f:`F${tot}-F${bn}`}]);
   const ws=X.utils.aoa_to_sheet(aoa);
   ws['!cols']=[{wch:22},{wch:30},{wch:9},{wch:18},{wch:14},{wch:18},{wch:10}];
   for(let k=2;k<=aoa.length;k++){['D','F'].forEach(c=>{const cell=ws[c+k];if(cell&&typeof cell.v==='number')cell.z='#,##0'})}
@@ -269,7 +278,7 @@ function makeXLSX(){
 function makeJPG(){
   const W=900, pad=40, lh=30, F='"Public Sans",system-ui,Arial,sans-serif';
   const groups=S.cats.map(c=>({c,items:c.items.filter(i=>i.n||num(i.p))})).filter(g=>g.items.length);
-  let H=pad+110+120+44; groups.forEach(g=>{H+=lh+8+g.items.length*lh+16}); H+=pad;
+  let H=pad+110+120+44+24; groups.forEach(g=>{H+=lh+8+g.items.length*lh+16}); H+=pad;
   const cv=document.createElement('canvas'), dpr=2; cv.width=W*dpr; cv.height=H*dpr;
   const x=cv.getContext('2d'); x.scale(dpr,dpr);
   x.fillStyle='#fff'; x.fillRect(0,0,W,H);
@@ -281,7 +290,9 @@ function makeJPG(){
   const lim=num(S.limit);
   if(lim>0){const over=grand()>lim;x.font=`500 15px ${F}`;x.fillStyle=over?'#b3261e':'#1f6b52';
     x.fillText(over?`Melebihi budget ${rp(grand()-lim)} (batas ${rp(lim)})`:`Sisa budget ${rp(lim-grand())} (batas ${rp(lim)})`,pad,y+28)}
-  y+=60;
+  x.fillStyle='#1c2a24';x.font=`500 15px ${F}`;x.fillText(`Total setelah dipotong yang sudah dibeli: ${rp(grand()-boughtTotal())}`,pad,y+52);
+  x.fillStyle='#5f6f67';x.font=`400 14px ${F}`;x.fillText(`Sudah dibeli ${rp(boughtTotal())}`,pad,y+76);
+  y+=106;
   groups.forEach(g=>{
     x.fillStyle='#e6f0eb'; x.fillRect(pad,y,W-2*pad,lh); x.fillStyle='#1c2a24'; x.font=`600 15px ${F}`;
     x.fillText(g.c.name||'Tanpa nama',pad+10,y+20); x.textAlign='right'; x.fillText(rp(catSum(g.c)),W-pad-10,y+20); x.textAlign='left';
