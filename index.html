@@ -125,16 +125,15 @@ input[type=number]{font-variant-numeric:tabular-nums}
   .sync .warn{font-size:13px;color:var(--mute);background:var(--soft);border-radius:8px;padding:8px 10px}
   </style>
   <section class="sync" id="sync" hidden>
-    <h2>Sinkron antar perangkat (GitHub)</h2>
-    <div class="grid">
-      <label class="f" for="ghrepo">Repo (pemilik/nama)<input id="ghrepo" value="Rzm58/Anggaran-Belanja" autocomplete="off"></label>
-      <label class="f" for="ghtoken">Token GitHub<input id="ghtoken" type="password" autocomplete="off" placeholder="github_pat_..."></label>
-    </div>
-    <div class="warn">Data disimpan sebagai file <b>data.json</b> di repo. Kalau repo publik, siapa pun bisa membaca isinya. Token dibuat di GitHub: Settings, Developer settings, Fine-grained tokens, pilih hanya repo ini dengan izin Contents: Read and write. Token tersimpan di browser perangkat ini saja. Tempel token yang sama di tiap perangkat.</div>
+    <h2>Sinkron antar perangkat</h2>
+    <label class="f" for="syncurl">Alamat Google Apps Script (/exec)
+      <input id="syncurl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+    </label>
+    <div class="warn">Isi sekali di tiap perangkat. Setelah itu data tersimpan otomatis ke Google Sheet kamu dan dimuat otomatis saat halaman dibuka. Siapa pun yang tahu alamat ini bisa membaca dan mengubah data, jadi jangan dibagikan.</div>
     <div class="tools">
-      <button class="btn" type="button" id="ghsave">Simpan ke GitHub</button>
-      <button class="btn" type="button" id="ghload">Muat dari GitHub</button>
-      <button class="btn ghost" type="button" id="ghforget">Hapus token</button>
+      <button class="btn" type="button" id="syncsave">Simpan sekarang</button>
+      <button class="btn" type="button" id="syncload">Muat dari Sheet</button>
+      <button class="btn ghost" type="button" id="syncoff">Putuskan</button>
     </div>
     <div class="msg" id="ghmsg" role="status"></div>
   </section>
@@ -313,67 +312,63 @@ document.addEventListener('click',async e=>{
 });
 function start(d){if(d&&d.cats)S=d;document.getElementById('bulan').value=S.bulan||'';document.getElementById('limit').value=S.limit??'';render()}
 
-/* ---------- Sinkron GitHub ---------- */
-const GHK='budget-gh-v1', GHPATH='data.json', GHBRANCH='main';
-let GH={repo:'Rzm58/Anggaran-Belanja',token:''}, ghSha=null, ghTimer=null, ghBusy=false, ghSynced=false;
-try{const r=JSON.parse(localStorage.getItem(GHK)||'null');if(r){GH.repo=r.repo||GH.repo;GH.token=r.token||''}}catch(e){}
-const gmsg=(t,err)=>{const m=document.getElementById('ghmsg');m.textContent=t;m.classList.toggle('err',!!err)};
-const b64e=s=>btoa(unescape(encodeURIComponent(s)));
-const b64d=s=>decodeURIComponent(escape(atob(s.replace(/\s/g,''))));
-function ghHeaders(){return {'Authorization':'Bearer '+GH.token,'Accept':'application/vnd.github+json'}}
-const ghUrl=()=>`https://api.github.com/repos/${GH.repo}/contents/${GHPATH}`;
-function ghErr(r){return r.status===401?'Token ditolak. Periksa token atau masa berlakunya.':r.status===403?'Token tidak punya izin Contents: Read and write untuk repo ini.':r.status===404?'Repo tidak ditemukan atau token tidak punya akses ke repo ini.':'GitHub membalas error '+r.status+'.'}
-async function ghPull(){
-  const r=await fetch(ghUrl()+'?ref='+GHBRANCH+'&t='+Date.now(),{headers:ghHeaders(),cache:'no-store'});
-  if(r.status===404){const rr=await fetch(`https://api.github.com/repos/${GH.repo}`,{headers:ghHeaders()});if(rr.ok){ghSha=null;return null}throw new Error(ghErr(r))}
-  if(!r.ok)throw new Error(ghErr(r));
-  const j=await r.json(); ghSha=j.sha; return JSON.parse(b64d(j.content));
+/* ---------- Sinkron lewat Google Apps Script ---------- */
+const SYNCK='budget-sync-url-v1';
+const DEFAULT_SYNC_URL=''; // isi alamat /exec di sini agar semua perangkat langsung tersambung
+const OK_URL=/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/;
+let syncUrl=DEFAULT_SYNC_URL, syncTimer=null, syncBusy=false, syncReady=false;
+try{syncUrl=localStorage.getItem(SYNCK)||DEFAULT_SYNC_URL}catch(e){}
+const gmsg=(t,err)=>{const m=document.getElementById('ghmsg');if(!m)return;m.textContent=t;m.classList.toggle('err',!!err)};
+const clock=()=>new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+async function syncGet(){
+  const r=await fetch(syncUrl+(syncUrl.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw new Error('Alamat tidak bisa dibuka (error '+r.status+'). Periksa alamat dan pengaturan akses "Anyone".');
+  const t=await r.text(); let d; try{d=JSON.parse(t)}catch(e){throw new Error('Balasan bukan data budget. Pastikan alamat berakhiran /exec dan akses diatur ke "Anyone".')}
+  return d&&d.cats?d:null;
 }
-async function ghPush(){
-  const body={message:'Simpan data budget '+new Date().toISOString(),content:b64e(JSON.stringify(S)),branch:GHBRANCH};
-  if(ghSha)body.sha=ghSha;
-  const r=await fetch(ghUrl(),{method:'PUT',headers:{...ghHeaders(),'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(r.status===409||r.status===422){const e=new Error('Data di GitHub berubah dari perangkat lain. Klik Muat dari GitHub dulu.');e.conflict=true;throw e}
-  if(!r.ok)throw new Error(ghErr(r));
-  ghSha=(await r.json()).content.sha;
+async function syncPut(){
+  await fetch(syncUrl,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(S)});
+  const back=await syncGet();
+  if(!back||(back.updated||0)!==(S.updated||0))throw new Error('Data belum terkonfirmasi tersimpan di Sheet. Coba klik Simpan sekarang lagi.');
 }
 function applyRemote(d){
   applying=true;S=d;save();applying=false;
   document.getElementById('bulan').value=S.bulan||'';document.getElementById('limit').value=S.limit??'';render();
 }
 function schedulePush(){
-  if(!GH.token||!ghSynced)return;
-  clearTimeout(ghTimer);gmsg('Perubahan belum tersimpan ke GitHub…');
-  ghTimer=setTimeout(()=>doPush(),2500);
+  if(!syncUrl||!syncReady)return;
+  clearTimeout(syncTimer);gmsg('Perubahan belum tersimpan ke Sheet…');
+  syncTimer=setTimeout(()=>doPush(),2000);
 }
-async function doPush(manual){
-  if(ghBusy){ghTimer=setTimeout(()=>doPush(manual),1500);return}
-  ghBusy=true;
-  try{gmsg('Menyimpan ke GitHub…');await ghPush();ghSynced=true;gmsg('Tersimpan di GitHub pukul '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})+'.')}
-  catch(e){ghSynced=ghSynced&&!e.conflict;gmsg(e.message||'Gagal menyimpan.',true)}
-  finally{ghBusy=false}
+async function doPush(){
+  if(syncBusy){syncTimer=setTimeout(doPush,1500);return}
+  syncBusy=true;
+  try{gmsg('Menyimpan…');await syncPut();gmsg('Tersimpan otomatis pukul '+clock()+'.')}
+  catch(e){gmsg(e.message||'Gagal menyimpan.',true)}
+  finally{syncBusy=false}
 }
-async function ghInit(){
-  if(!GH.token)return;
+async function syncInit(){
+  if(!syncUrl)return;
+  if(!OK_URL.test(syncUrl)){gmsg('Alamat harus diawali https://script.google.com/macros/s/ dan berakhiran /exec.',true);return}
   try{
-    gmsg('Memeriksa data di GitHub…');
-    const remote=await ghPull();
-    if(remote&&remote.cats&&(remote.updated||0)>(S.updated||0)){applyRemote(remote);ghSynced=true;gmsg('Data terbaru dimuat dari GitHub.')}
-    else{ghSynced=true;await doPush()}
-  }catch(e){gmsg(e.message||'Gagal terhubung ke GitHub.',true)}
+    gmsg('Memeriksa data di Sheet…');
+    const remote=await syncGet();
+    if(remote&&(remote.updated||0)>(S.updated||0)){applyRemote(remote);syncReady=true;gmsg('Data terbaru dimuat dari Sheet pukul '+clock()+'.')}
+    else{syncReady=true;await doPush()}
+  }catch(e){gmsg(e.message||'Gagal terhubung.',true)}
 }
 if(/github\.io$/.test(location.hostname)||new URLSearchParams(location.search).has('sync')){
   document.getElementById('sync').hidden=false;
-  document.getElementById('ghrepo').value=GH.repo;document.getElementById('ghtoken').value=GH.token;
-  const keep=()=>{GH.repo=document.getElementById('ghrepo').value.trim();GH.token=document.getElementById('ghtoken').value.trim();try{localStorage.setItem(GHK,JSON.stringify(GH))}catch(e){}};
-  document.getElementById('ghtoken').addEventListener('change',()=>{keep();ghSynced=false;ghInit()});
-  document.getElementById('ghrepo').addEventListener('change',()=>{keep();ghSynced=false;ghSha=null;ghInit()});
-  document.getElementById('ghsave').addEventListener('click',async()=>{keep();if(!GH.token){gmsg('Isi token GitHub dulu.',true);return}
-    try{gmsg('Memeriksa GitHub…');const remote=await ghPull();if(remote&&(remote.updated||0)>(S.updated||0)&&!confirm('Data di GitHub lebih baru dari data di perangkat ini. Timpa data GitHub?'))return;ghSynced=true;await doPush(true)}catch(e){gmsg(e.message,true)}});
-  document.getElementById('ghload').addEventListener('click',async()=>{keep();if(!GH.token){gmsg('Isi token GitHub dulu.',true);return}
-    try{gmsg('Memuat dari GitHub…');const remote=await ghPull();if(!remote||!remote.cats){gmsg('Belum ada data di GitHub. Klik Simpan ke GitHub dulu.',true);return}applyRemote(remote);ghSynced=true;gmsg('Data dimuat dari GitHub.')}catch(e){gmsg(e.message,true)}});
-  document.getElementById('ghforget').addEventListener('click',()=>{GH.token='';document.getElementById('ghtoken').value='';keep();ghSynced=false;gmsg('Token dihapus dari perangkat ini.')});
-  ghInit();
+  const inp=document.getElementById('syncurl'); inp.value=syncUrl;
+  inp.addEventListener('change',()=>{syncUrl=inp.value.trim();try{localStorage.setItem(SYNCK,syncUrl)}catch(e){}syncReady=false;syncInit()});
+  document.getElementById('syncsave').addEventListener('click',async()=>{
+    if(!syncUrl){gmsg('Isi alamat Apps Script dulu.',true);return}
+    try{gmsg('Memeriksa…');const remote=await syncGet();if(remote&&(remote.updated||0)>(S.updated||0)&&!confirm('Data di Sheet lebih baru dari data di perangkat ini. Timpa data Sheet?'))return;syncReady=true;await doPush()}catch(e){gmsg(e.message,true)}});
+  document.getElementById('syncload').addEventListener('click',async()=>{
+    if(!syncUrl){gmsg('Isi alamat Apps Script dulu.',true);return}
+    try{gmsg('Memuat…');const remote=await syncGet();if(!remote){gmsg('Sheet masih kosong. Klik Simpan sekarang dulu.',true);return}applyRemote(remote);syncReady=true;gmsg('Data dimuat dari Sheet pukul '+clock()+'.')}catch(e){gmsg(e.message,true)}});
+  document.getElementById('syncoff').addEventListener('click',()=>{syncUrl='';inp.value='';try{localStorage.removeItem(SYNCK)}catch(e){}syncReady=false;gmsg('Sinkron diputus di perangkat ini. Data di perangkat tetap ada.')});
+  syncInit();
 }
 window.claude?.hot?.ready?window.claude.hot.ready(d=>start(d&&d.cats?d:null)):start(null);
 window.claude?.hot?.snapshot?.(()=>S);
